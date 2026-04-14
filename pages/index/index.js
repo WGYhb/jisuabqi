@@ -24,13 +24,20 @@ Page({
     // 切换输入数字（点击运算符后，开始输入第二个数字）
     if (this.numChangeFlag) {
       this.numChangeFlag = false;
-      Calc.setNum(num); // 重置为新数字，而非拼接
+      // 修复：初始值为小数点时，补0（如 .5 → 0.5）
+      const initNum = num === '.' ? '0.' : num;
+      Calc.setNum(initNum); // 重置为新数字，而非拼接
       this.resultFlag = false;
     } else {
-      // 避免重复输入小数点（复用数字按钮逻辑处理小数点）
+      // 避免重复输入小数点
       if (num === '.' && this.data.num.includes('.')) return;
-      // 初始值为0时，直接替换；否则拼接
-      const newNum = this.data.num === '0' && num !== '.' ? num : this.data.num + num;
+      // 初始值为0时，直接替换；否则拼接（修复：0开头且非小数点的场景）
+      let newNum = '';
+      if (this.data.num === '0') {
+        newNum = num === '.' ? '0.' : num;
+      } else {
+        newNum = this.data.num + num;
+      }
       Calc.setNum(newNum);
     }
     // 更新页面显示
@@ -45,11 +52,20 @@ Page({
    */
   opBtn: function (e) {
     const op = e.target.dataset.val;
+    // 修复1：空值/错误状态下，点击运算符不处理
+    if (this.data.num === '错误' || this.data.num === '') return;
+    
     // 若已计算出结果，点击运算符后将结果作为新的num1
     if (this.resultFlag) {
       Calc.num1 = this.data.num;
       this.resultFlag = false;
+    } else {
+      // 修复2：未计算时，主动将当前num赋值给num1（确保num1有值）
+      if (!Calc.num1) {
+        Calc.num1 = this.data.num;
+      }
     }
+
     // 保存运算符
     Calc.op = op;
     // 切换到输入第二个数字
@@ -65,25 +81,56 @@ Page({
    * 等于按钮点击事件（执行计算）
    */
   execBtn: function () {
-    if (!Calc.op || this.resultFlag) return; // 无运算符/已计算，不执行
-    // 执行计算
-    const result = Calc.getResult();
+    // 修复1：校验num1/num2/运算符完整性
+    if (!Calc.op || !Calc.num1 || !Calc.num2 || this.resultFlag) return; 
+    
+    // 执行计算（修复2：强制转数字，避免字符串运算）
+    let result;
+    try {
+      const num1 = Number(Calc.num1);
+      const num2 = Number(Calc.num2);
+      switch (Calc.op) {
+        case '+':
+          result = num1 + num2;
+          break;
+        case '-':
+          result = num1 - num2;
+          break;
+        case '×':
+          result = num1 * num2;
+          break;
+        case '÷':
+          result = num2 === 0 ? 'Infinity' : num1 / num2;
+          break;
+        default:
+          result = 'NaN';
+      }
+    } catch (e) {
+      result = 'NaN';
+    }
+
     // 处理除零错误/非法计算
     if (result === 'Infinity' || result === 'NaN' || result === undefined) {
       this.setData({ num: '错误' });
       this.resetBtn(); // 重置计算器状态
       return;
     }
+
+    // 修复3：处理小数精度问题（如 0.1+0.2=0.30000000000000004 → 0.3）
+    const fixedResult = Number.isInteger(result) ? result : result.toFixed(10).replace(/\.?0*$/, '');
+    
     // 更新页面显示（完整计算式 + 结果）
     this.setData({
       sub: `${Calc.num1} ${Calc.op} ${Calc.num2} =`,
-      num: result
+      num: fixedResult
     });
+
     // 更新状态标识
     this.resultFlag = true;
     this.execFlag = true;
+
     // 将计算结果作为下一次计算的num1
-    Calc.num1 = result;
+    Calc.num1 = fixedResult.toString();
     Calc.target = 'num2'; // 保持输入目标为num2，便于连续计算
   },
 
@@ -113,6 +160,8 @@ Page({
     } else {
       // 长度为1时，重置为0；否则删除最后一位
       currentNum = currentNum.length === 1 ? '0' : currentNum.slice(0, -1);
+      // 修复：删除后若为空，重置为0
+      currentNum = currentNum === '' ? '0' : currentNum;
     }
     Calc.setNum(currentNum);
     this.setData({
